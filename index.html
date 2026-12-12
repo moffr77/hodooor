@@ -144,6 +144,7 @@ hr.sep{border:0;border-top:1px solid var(--line);margin:12px 0}
       <div class="msg" id="peopleMsg" role="status" aria-live="polite"></div>
     </div>
     <div class="card" id="peopleList"></div>
+    <div class="card" id="demoBox"></div>
   </div>
 
   <div class="view" id="view-log">
@@ -263,7 +264,7 @@ function renderEmpScreen(){
     sel.innerHTML='<option>مفيش موظفين لسه</option>';
     sel.disabled=true;
     $('#btnIn').disabled=true; $('#btnOut').disabled=true;
-    statusEl.innerHTML='<div class="empty">مفيش موظفين متسجلين. صاحب المحل يضيفهم من «صاحب المحل» ← «الموظفين».</div>';
+    statusEl.innerHTML='<div class="empty">أهلًا بيك. لسه مفيش موظفين مسجلين.<br>صاحب المحل يضيف الموظفين من «صاحب المحل» ← «الموظفين»، وبعدها كل واحد يسجل حضوره من هنا.</div>';
     $('#empHint').textContent='';
     return;
   }
@@ -338,6 +339,67 @@ function renderPeople(){
   $('#peopleList').innerHTML=emps.length?('<h2 class="card-title">الموظفين ('+emps.length+')</h2>'+rows):'<div class="empty">مفيش موظفين لسه. اكتب الاسم فوق واضغط «إضافة».</div>';
 }
 
+/* ---------- بيانات العرض ---------- */
+function hasDemo(){return db.employees.some(function(e){return e.demo;});}
+function renderDemoBox(){
+  var box=$('#demoBox');
+  if(hasDemo()){
+    box.innerHTML='<h2 class="card-title">بيانات العرض</h2><p class="hint">دي بيانات تجريبية للعرض على العملاء. امسحها قبل ما تبدأ تسجل شغل حقيقي.</p>'+
+      '<button class="btn btn-danger" id="btnClearDemo" type="button">مسح البيانات التجريبية</button>';
+  }else if(!db.employees.length){
+    box.innerHTML='<h2 class="card-title">عرض سريع</h2><p class="hint">لو عايز تشوف الصفحة شغالة ببيانات جاهزة قبل ما تسجل موظفينك، حمّل بيانات عرض.</p>'+
+      '<button class="btn btn-ghost" id="btnLoadDemo" type="button">تحميل بيانات تجريبية للعرض</button>';
+  }else{
+    box.innerHTML='';
+  }
+}
+function loadDemo(){
+  if(db.employees.length){toast('فيه موظفين مسجلين بالفعل','err');return;}
+  var now=nowDate(), sm=parseHM(db.settings.start), gr=db.settings.grace||0;
+  var nowMin=now.getHours()*60+now.getMinutes();
+  var today=dayKeyOf(now);
+  var d0=new Date(now.getFullYear(),now.getMonth(),now.getDate());
+  var y1=dayKeyOf(new Date(d0.getTime()-86400000)), y2=dayKeyOf(new Date(d0.getTime()-2*86400000));
+  [['d1','أحمد سيد'],['d2','منى عبد الله'],['d3','كريم فتحي'],['d4','هدى مصطفى']].forEach(function(p){
+    db.employees.push({id:p[0],name:p[1],demo:true});
+  });
+  function mk(emp,day,inM,outM){
+    var p=day.split('-').map(Number);
+    var inTs=new Date(p[0],p[1]-1,p[2],Math.floor(inM/60),inM%60,0,0).getTime();
+    var outTs=null;
+    if(outM!=null){
+      outTs=new Date(p[0],p[1]-1,p[2],Math.floor(outM/60),outM%60,0,0).getTime();
+      if(outTs<=inTs) outTs+=86400000;
+    }
+    db.records.push({id:uid(),empId:emp,day:day,inTs:inTs,outTs:outTs,startMin:sm,graceMin:gr,
+      lateMin:Math.max(0,inM-sm-gr),demo:true});
+  }
+  function todayTimes(inM,outM){
+    var i=Math.min(inM,nowMin-5); if(i<0)i=0;
+    var o=outM==null?null:Math.min(outM,nowMin-1);
+    if(o!=null&&o<=i)o=null;
+    return [i,o];
+  }
+  if(nowMin>sm+540){
+    mk('d1',today,sm-5,sm+500);
+    mk('d2',today,sm+35,sm+485);
+    mk('d3',today,sm+12,sm+470);
+  }else{
+    var t1=todayTimes(sm-5,sm+500);   mk('d1',today,t1[0],t1[1]);
+    var t2=todayTimes(sm+35,sm+485);  mk('d2',today,t2[0],t2[1]);
+    var t3=todayTimes(sm+12,null);    mk('d3',today,t3[0],t3[1]);
+  }
+  mk('d1',y1,sm,sm+480);
+  mk('d2',y2,sm+5,sm+445);
+  save();renderAll();toast('تم تحميل بيانات العرض','ok');
+}
+function clearDemo(){
+  db.employees=db.employees.filter(function(e){return !e.demo;});
+  db.records=db.records.filter(function(r){return !r.demo;});
+  if(!db.employees.length) selEmp=null;
+  save();renderAll();toast('تم مسح بيانات العرض','ok');
+}
+
 /* ---------- السجل ---------- */
 function renderLog(){
   var list=[];
@@ -368,7 +430,7 @@ function renderLog(){
   $('#monthRecords').innerHTML='<h2 class="card-title">سجلات '+monthLabel(month)+' ('+list.length+')</h2>'+(list.length?rows:'<div class="empty">مفيش سجلات.</div>');
 }
 
-function renderAll(){renderEmpScreen();renderToday();renderPeople();renderLog();}
+function renderAll(){renderEmpScreen();renderToday();renderPeople();renderDemoBox();renderLog();}
 
 /* ---------- إعدادات ---------- */
 function fillMonthOptions(){
@@ -567,6 +629,10 @@ function bind(){
   $('#peopleList').addEventListener('click',function(e){
     var b=e.target.closest('[data-del]');
     if(b) deleteEmployee(b.getAttribute('data-del'));
+  });
+  $('#demoBox').addEventListener('click',function(e){
+    if(e.target.closest('#btnLoadDemo')) loadDemo();
+    if(e.target.closest('#btnClearDemo')) clearDemo();
   });
   $('#monthRecords').addEventListener('click',function(e){
     var b=e.target.closest('[data-edit]');
