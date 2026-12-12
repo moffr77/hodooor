@@ -33,6 +33,10 @@ main{padding:0 12px 28px}
 select.input{appearance:none;-webkit-appearance:none;background-image:url("data:image/svg+xml;charset=utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23667085' stroke-width='2' stroke-linecap='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:left 12px center;background-size:18px;padding-left:40px}
 .btn{display:flex;align-items:center;justify-content:center;width:100%;min-height:54px;border:1px solid transparent;border-radius:12px;font-family:inherit;font-size:17px;font-weight:700;cursor:pointer;padding:12px;margin-top:10px}
 .btn:disabled{opacity:.5;cursor:not-allowed}
+.btn.is-off{opacity:.45;cursor:not-allowed;background:#f2f4f7;color:#667085;border-color:#e4e7ec}
+.demo-strip{display:flex;align-items:center;gap:8px;background:#fffaeb;border:1px solid #fedf89;color:#b54708;border-radius:12px;padding:8px 10px;margin-top:12px;font-size:12px;line-height:1.45}
+.demo-strip span{flex:1}
+.demo-strip .btn-sm{background:#fff;color:#b54708;border-color:#fdb022}
 .btn-in{background:var(--brand);color:#fff}
 .btn-in:active:not(:disabled){background:var(--brand-d)}
 .btn-out{background:#fff;color:var(--brand);border-color:var(--brand)}
@@ -115,6 +119,7 @@ hr.sep{border:0;border-top:1px solid var(--line);margin:12px 0}
     <select id="empSelect" class="input"></select>
   </div>
   <div class="card" id="empStatus"></div>
+  <div class="card" id="empDemoBox"></div>
   <button class="btn btn-in" id="btnIn" type="button">تسجيل حضور</button>
   <button class="btn btn-out" id="btnOut" type="button">تسجيل انصراف</button>
   <div class="msg" id="empMsg" role="status" aria-live="polite"></div>
@@ -258,17 +263,27 @@ function toast(text,type){
 }
 
 /* ---------- شاشة الموظف ---------- */
+function setEmpButtonsOff(off){
+  ['#btnIn','#btnOut'].forEach(function(s){
+    var b=$(s); if(!b) return;
+    b.classList.toggle('is-off',!!off);
+    if(off) b.setAttribute('aria-disabled','true');
+    else b.removeAttribute('aria-disabled');
+  });
+}
 function renderEmpScreen(){
   var sel=$('#empSelect'), emps=db.employees, st=db.settings, statusEl=$('#empStatus');
   if(!emps.length){
     sel.innerHTML='<option>مفيش موظفين لسه</option>';
     sel.disabled=true;
-    $('#btnIn').disabled=true; $('#btnOut').disabled=true;
-    statusEl.innerHTML='<div class="empty">أهلًا بيك. لسه مفيش موظفين مسجلين.<br>صاحب المحل يضيف الموظفين من «صاحب المحل» ← «الموظفين»، وبعدها كل واحد يسجل حضوره من هنا.</div>';
-    $('#empHint').textContent='';
+    setEmpButtonsOff(true);
+    statusEl.innerHTML='<div class="empty">أهلًا بيك. لسه مفيش موظفين مسجلين، عشان كده «تسجيل حضور» و«تسجيل انصراف» مش شغالين.<br>ضيف موظف الأول، وبعدها كل واحد يسجل من هنا.</div>'+
+      '<button class="btn btn-out" id="btnGoAdd" type="button">ضيف موظف الأول</button>';
+    $('#empHint').textContent='لو عايز تشوف الصفحة شغالة ببيانات جاهزة، اضغط «حمّل بيانات تجريبية للعرض» فوق.';
     return;
   }
-  sel.disabled=false; $('#btnIn').disabled=false; $('#btnOut').disabled=false;
+  setEmpButtonsOff(false);
+  sel.disabled=false;
   var exists=false;
   for(var i=0;i<emps.length;i++){if(emps[i].id===selEmp)exists=true;}
   if(!exists) selEmp=emps[0].id;
@@ -430,7 +445,28 @@ function renderLog(){
   $('#monthRecords').innerHTML='<h2 class="card-title">سجلات '+monthLabel(month)+' ('+list.length+')</h2>'+(list.length?rows:'<div class="empty">مفيش سجلات.</div>');
 }
 
-function renderAll(){renderEmpScreen();renderToday();renderPeople();renderDemoBox();renderLog();}
+/* ---------- بيانات العرض (شاشة الموظف) ---------- */
+function renderEmpDemoBox(){
+  var box=$('#empDemoBox');
+  if(!box) return;
+  if(hasDemo()){
+    box.className='demo-strip';
+    box.innerHTML='<span>دي بيانات تجريبية للعرض. امسحها قبل ما تبدأ تسجل شغل حقيقي.</span>'+
+      '<button class="btn btn-danger btn-sm" id="btnClearDemoEmp" type="button">امسح البيانات التجريبية</button>';
+  }else if(!db.employees.length){
+    box.className='card';
+    box.innerHTML='<h2 class="card-title">عرض سريع</h2><p class="hint">الصفحة فاضية لأن مفيش موظفين لسه. حمّل بيانات تجريبية للعرض تشوف الشكل شغال، وبعدين امسحها.</p>'+
+      '<button class="btn btn-in" id="btnLoadDemoEmp" type="button">حمّل بيانات تجريبية للعرض</button>';
+  }else{
+    box.className='card';
+    box.innerHTML='';
+    box.style.display='none';
+    return;
+  }
+  box.style.display='';
+}
+
+function renderAll(){renderEmpScreen();renderToday();renderPeople();renderDemoBox();renderEmpDemoBox();renderLog();}
 
 /* ---------- إعدادات ---------- */
 function fillMonthOptions(){
@@ -454,6 +490,7 @@ function fillSettings(){
 
 /* ---------- عمليات ---------- */
 function checkIn(){
+  if(!db.employees.length){empNoStaff();return;}
   var emp=empById(selEmp);
   if(!emp){showMsg('#empMsg','اختار اسمك الأول','err');return;}
   var now=nowDate(), day=dayKeyOf(now), rec=recOf(selEmp,day);
@@ -467,6 +504,7 @@ function checkIn(){
   toast('تم تسجيل الحضور','ok');
 }
 function checkOut(){
+  if(!db.employees.length){empNoStaff();return;}
   var emp=empById(selEmp);
   if(!emp){showMsg('#empMsg','اختار اسمك الأول','err');return;}
   var now=nowDate(), day=dayKeyOf(now), rec=recOf(selEmp,day);
@@ -477,6 +515,10 @@ function checkOut(){
   save();renderAll();
   showMsg('#empMsg','تم تسجيل الانصراف '+fmtTime(rec.outTs)+' — شغلت النهاردة '+fmtDur(rec.outTs-rec.inTs),'ok');
   toast('تم تسجيل الانصراف','ok');
+}
+function empNoStaff(){
+  showMsg('#empMsg','مفيش موظفين مسجلين لسه، عشان كده مفيش حد يسجل حضوره. اضغط «ضيف موظف الأول» فوق، أو حمّل بيانات تجريبية للعرض.','err');
+  toast('ضيف موظف الأول','err');
 }
 function addEmployee(){
   var inp=$('#newName'), name=String(inp.value||'').trim().replace(/\s+/g,' ');
@@ -633,6 +675,18 @@ function bind(){
   $('#demoBox').addEventListener('click',function(e){
     if(e.target.closest('#btnLoadDemo')) loadDemo();
     if(e.target.closest('#btnClearDemo')) clearDemo();
+  });
+  $('#empDemoBox').addEventListener('click',function(e){
+    if(e.target.closest('#btnLoadDemoEmp')) loadDemo();
+    if(e.target.closest('#btnClearDemoEmp')) clearDemo();
+  });
+  $('#empStatus').addEventListener('click',function(e){
+    if(!e.target.closest('#btnGoAdd')) return;
+    switchScreen('owner');
+    switchView('people');
+    var inp=$('#newName');
+    if(inp){ inp.focus(); }
+    showMsg('#peopleMsg','اكتب اسم الموظف واضغط «إضافة».','info');
   });
   $('#monthRecords').addEventListener('click',function(e){
     var b=e.target.closest('[data-edit]');
